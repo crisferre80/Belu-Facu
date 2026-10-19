@@ -62,7 +62,7 @@ export const weddingConfig = {
       image: '/WhatsApp Image 2026-10-07 at 11.33.51 (2).jpeg',
     },
   ],
-  giftAlias: 'bodabelenyfacundo.',
+  giftAlias: 'bodabelenyfacu.',
   giftAmount: '$50.000 ARS',
   
   venueLat: -27.866792495203992,
