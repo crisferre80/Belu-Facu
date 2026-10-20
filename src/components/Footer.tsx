@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Heart, Mail, Upload, Users, Send, ChevronDown, ChevronUp, LockKeyhole } from 'lucide-react';
+import { Check, Heart, Mail, Upload, Users, Send, ChevronDown, ChevronUp, LockKeyhole, FileText } from 'lucide-react';
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import { weddingConfig } from '@/lib/config';
 import { supabase, type Rsvp } from '@/lib/supabase';
@@ -644,6 +646,65 @@ export default function Footer({ adminOnly = false }: FooterProps) {
     XLSX.writeFile(wb, `invitados_${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
 
+  const exportInviteesPdf = () => {
+    const exportRows = (filteredInvitees.length ? filteredInvitees : invitees).slice().sort((a, b) => {
+      const familyCompare = (a.familia ?? a.lista ?? a.grupo ?? '').localeCompare(
+        b.familia ?? b.lista ?? b.grupo ?? '',
+        'es',
+        { sensitivity: 'base' }
+      );
+      if (familyCompare !== 0) return familyCompare;
+      return (a.mesa ?? Number.MAX_SAFE_INTEGER) - (b.mesa ?? Number.MAX_SAFE_INTEGER) || a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' });
+    });
+
+    const doc = new jsPDF({ orientation: 'landscape' });
+    const pageWidth = doc.internal.pageSize.getWidth();
+
+    doc.setFontSize(18);
+    doc.setTextColor(42, 36, 24);
+    doc.text('Lista de invitados', 14, 18);
+
+    doc.setFontSize(10);
+    doc.setTextColor(124, 94, 60);
+    doc.text(`${exportRows.length} registro${exportRows.length === 1 ? '' : 's'}`, pageWidth - 14, 18, { align: 'right' });
+
+    const tableData = exportRows.map((invitee) => [
+      invitee.nombre ?? '',
+      invitee.familia ?? invitee.lista ?? invitee.grupo ?? '',
+      invitee.mesa ? String(invitee.mesa) : '—',
+      invitee.telefono ?? '',
+      invitee.email ?? '',
+      invitee.asistira ? 'Confirmado' : 'Pendiente',
+    ]);
+
+    autoTable(doc, {
+      head: [['Nombre', 'Familia', 'Mesa', 'Teléfono', 'Email', 'Estado']],
+      body: tableData,
+      startY: 28,
+      styles: {
+        fontSize: 9,
+        cellPadding: 4,
+        overflow: 'linebreak',
+      },
+      headStyles: {
+        fillColor: [240, 234, 222],
+        textColor: [42, 36, 24],
+        fontStyle: 'bold',
+      },
+      alternateRowStyles: {
+        fillColor: [255, 250, 244],
+      },
+      margin: { left: 10, right: 10 },
+      didDrawPage: (data) => {
+        doc.setFontSize(8);
+        doc.setTextColor(124, 94, 60);
+        doc.text('Belén y Facundo', data.settings.margin.left, doc.internal.pageSize.getHeight() - 8);
+      },
+    });
+
+    doc.save(`invitados_${new Date().toISOString().slice(0, 10)}.pdf`);
+  };
+
   const assignFamilyToSelection = async (newFamilyName: string) => {
     const trimmedName = newFamilyName.trim();
     if (!trimmedName) return;
@@ -826,6 +887,14 @@ export default function Footer({ adminOnly = false }: FooterProps) {
             className="rounded-full bg-[#2a2418] px-3 py-2 text-[10px] uppercase tracking-[0.2em] text-[#f9f4ee]"
           >
             {showNewInviteeForm ? 'Cerrar' : 'Nuevo invitado'}
+          </button>
+          <button
+            type="button"
+            onClick={exportInviteesPdf}
+            className="inline-flex items-center gap-2 rounded-full border border-[#d4b483]/35 bg-white px-2.5 py-2 text-[10px] uppercase tracking-[0.2em] text-[#3a3022]"
+          >
+            <FileText className="h-4 w-4" />
+            Export PDF
           </button>
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-[#d4b483]/35 bg-white px-2.5 py-2 text-xs font-medium text-[#3a3022]">
             <Upload className="h-4 w-4" />
