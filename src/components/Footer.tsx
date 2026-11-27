@@ -101,6 +101,14 @@ const formatMessage = (nombre: string, customText: string, familyName?: string |
   );
 };
 
+const formatPaymentReminder = (nombre: string, message: string) =>
+  message
+    .replace(/\{nombre\}/gi, nombre)
+    .replace(/\{fecha_limite\}/gi, weddingConfig.paymentDeadline)
+    .replace(/\{alias\}/gi, weddingConfig.giftAlias)
+    .replace(/\{monto\}/gi, weddingConfig.giftAmount)
+    .trim();
+
 type FooterProps = {
   adminOnly?: boolean;
 };
@@ -144,6 +152,10 @@ export default function Footer({ adminOnly = false }: FooterProps) {
   const [customText, setCustomText] = useState(
     '¡Hola {nombre}! Te invitamos a celebrar nuestro día más especial. Te esperamos en nuestra boda de Belén y Facundo. Nos encantaría compartir este momento contigo. Invitación: {link}'
   );
+  const [paymentReminderText, setPaymentReminderText] = useState(
+    '¡Hola {nombre}! Te recordamos que la fecha límite para abonar la tarjeta es el {fecha_limite}. El monto es {monto} y el alias para transferir es {alias}. ¡Muchas gracias! Belén y Facundo.'
+  );
+  const [paymentReminderStatus, setPaymentReminderStatus] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [importMessage, setImportMessage] = useState('');
   const [unreadConfirmations, setUnreadConfirmations] = useState<Invitee[]>(getStoredUnreadConfirmations);
@@ -627,6 +639,38 @@ export default function Footer({ adminOnly = false }: FooterProps) {
     }
   };
 
+  const sendPaymentReminders = () => {
+    setPaymentReminderStatus('');
+    if (!selectedInvitees.length) {
+      setPaymentReminderStatus('Seleccioná al menos un invitado para preparar el recordatorio.');
+      return;
+    }
+
+    if (!paymentReminderText.trim()) {
+      setPaymentReminderStatus('Escribí el texto del recordatorio antes de continuar.');
+      return;
+    }
+
+    const inviteesWithPhone = selectedInvitees.filter((invitee) =>
+      normalizePhone(invitee.telefono ?? null)
+    );
+    if (!inviteesWithPhone.length) {
+      setPaymentReminderStatus('Los invitados seleccionados no tienen un teléfono válido cargado.');
+      return;
+    }
+
+    inviteesWithPhone.forEach((invitee) => {
+      const phone = normalizePhone(invitee.telefono ?? null);
+      const message = encodeURIComponent(formatPaymentReminder(invitee.nombre, paymentReminderText));
+      window.open(`https://wa.me/${phone}?text=${message}`, '_blank', 'noopener,noreferrer');
+    });
+
+    const missingPhoneCount = selectedInvitees.length - inviteesWithPhone.length;
+    setPaymentReminderStatus(
+      `Se prepararon ${inviteesWithPhone.length} recordatorio${inviteesWithPhone.length === 1 ? '' : 's'} en WhatsApp. Revisá y enviá cada mensaje.${missingPhoneCount ? ` ${missingPhoneCount} invitado${missingPhoneCount === 1 ? '' : 's'} sin teléfono fueron omitidos.` : ''}`
+    );
+  };
+
   const exportInvitees = () => {
     const rows = (filteredInvitees.length ? filteredInvitees : invitees).map((invitee) => ({
       nombre: invitee.nombre,
@@ -1067,6 +1111,26 @@ export default function Footer({ adminOnly = false }: FooterProps) {
         />
       </div>
 
+      <div className="mb-4 rounded-2xl border border-[#e6d5b8] bg-white p-3">
+        <label className="mb-2 block text-xs uppercase tracking-[0.2em] text-[#7c5e3c]">
+          Recordatorio de pago
+        </label>
+        <textarea
+          value={paymentReminderText}
+          onChange={(e) => setPaymentReminderText(e.target.value)}
+          rows={3}
+          className="w-full resize-none rounded-xl border border-[#e0d0b0] bg-[#fffdf9] px-3 py-2 text-sm text-[#3a3022] outline-none focus:border-[#d4b483]"
+        />
+        <p className="mt-2 text-xs text-[#7c5e3c]">
+          Variables disponibles: {'{nombre}'}, {'{fecha_limite}'}, {'{monto}'} y {'{alias}'}.
+        </p>
+        {paymentReminderStatus && (
+          <p role="status" className="mt-2 text-sm text-[#7c5e3c]">
+            {paymentReminderStatus}
+          </p>
+        )}
+      </div>
+
       <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <div className="rounded-2xl border border-[#d7c6a7] bg-[#fffaf2] p-3 text-center">
           <p className="text-[10px] uppercase tracking-[0.2em] text-[#7c5e3c]">Total</p>
@@ -1153,18 +1217,28 @@ export default function Footer({ adminOnly = false }: FooterProps) {
         </div>
       </div>
 
-      <div className="mb-4 flex items-center justify-between">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <span className="text-sm text-[#7c5e3c]">
           {selectedInvitees.length} seleccionados
         </span>
-        <button
-          type="button"
-          onClick={sendInvites}
-          className="inline-flex items-center gap-2 rounded-full bg-[#2a2418] px-4 py-2 text-xs font-medium uppercase tracking-[0.25em] text-[#f9f4ee] transition hover:bg-[#3b3128]"
-        >
-          <Send className="h-4 w-4" />
-          Enviar WhatsApp
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={sendPaymentReminders}
+            className="inline-flex items-center gap-2 rounded-full bg-emerald-800 px-4 py-2 text-xs font-medium uppercase tracking-[0.2em] text-white transition hover:bg-emerald-900"
+          >
+            <Send className="h-4 w-4" />
+            Recordar pago
+          </button>
+          <button
+            type="button"
+            onClick={sendInvites}
+            className="inline-flex items-center gap-2 rounded-full bg-[#2a2418] px-4 py-2 text-xs font-medium uppercase tracking-[0.25em] text-[#f9f4ee] transition hover:bg-[#3b3128]"
+          >
+            <Send className="h-4 w-4" />
+            Enviar WhatsApp
+          </button>
+        </div>
       </div>
 
       <div className="mb-5 rounded-2xl border border-[#e6d5b8] bg-white p-3">

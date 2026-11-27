@@ -373,7 +373,7 @@ export default function Details() {
               </div>
 
               <p className="text-center text-xs uppercase tracking-[0.2em] text-[#b08968] sm:text-[11px]">
-                Confirmá tu asistencia para registrar tu nombre y luego hacé la transferencia y subí el comprobante. La fecha límite para pagar la tarjeta es el 31 de diciembre de 2026.
+                Confirmá tu asistencia para registrar tu nombre y luego hacé la transferencia y subí el comprobante. La fecha límite para pagar la tarjeta es el {weddingConfig.paymentDeadline}.
               </p>
 
               {proofHistory.length > 0 && (

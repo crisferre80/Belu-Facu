@@ -64,6 +64,7 @@ export const weddingConfig = {
   ],
   giftAlias: 'bodabelenyfacu.',
   giftAmount: '$50.000 ARS',
+  paymentDeadline: '31 de diciembre de 2026',
   
   venueLat: -27.866792495203992,
   venueLng: -64.23816356292568,
