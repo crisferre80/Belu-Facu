@@ -65,6 +65,7 @@ const normalizePhone = (value: string | null | undefined) => {
 };
 
 const INVITATION_URL = 'https://belu-facu.vercel.app/';
+const FLYER_URL = `${INVITATION_URL}recordatorio-pago-boda.png`;
 
 const buildInvitationLink = (nombre: string, familyName?: string | null, familyMembers: string[] = []) => {
   const params = new URLSearchParams();
@@ -101,12 +102,19 @@ const formatMessage = (nombre: string, customText: string, familyName?: string |
   );
 };
 
-const formatPaymentReminder = (nombre: string, message: string) =>
+const formatPaymentReminder = (
+  nombre: string,
+  message: string,
+  familyName: string | null,
+  familyMembers: string[]
+) =>
   message
     .replace(/\{nombre\}/gi, nombre)
     .replace(/\{fecha_limite\}/gi, weddingConfig.paymentDeadline)
     .replace(/\{alias\}/gi, weddingConfig.giftAlias)
     .replace(/\{monto\}/gi, weddingConfig.giftAmount)
+    .replace(/\{link\}/gi, buildInvitationLink(nombre, familyName, familyMembers))
+    .replace(/\{flyer\}/gi, FLYER_URL)
     .trim();
 
 type FooterProps = {
@@ -153,7 +161,7 @@ export default function Footer({ adminOnly = false }: FooterProps) {
     '¡Hola {nombre}! Te invitamos a celebrar nuestro día más especial. Te esperamos en nuestra boda de Belén y Facundo. Nos encantaría compartir este momento contigo. Invitación: {link}'
   );
   const [paymentReminderText, setPaymentReminderText] = useState(
-    '¡Hola {nombre}! Te recordamos que la fecha límite para abonar la tarjeta es el {fecha_limite}. El monto es {monto} y el alias para transferir es {alias}. ¡Muchas gracias! Belén y Facundo.'
+    '¡Hola {nombre}! Te recordamos que la fecha límite para abonar la tarjeta es el {fecha_limite}. El monto es {monto} y el alias para transferir es {alias}. ¡Muchas gracias! Belén y Facundo.\n\nTu invitación personalizada: {link}\nFlyer: {flyer}'
   );
   const [paymentReminderStatus, setPaymentReminderStatus] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -661,7 +669,17 @@ export default function Footer({ adminOnly = false }: FooterProps) {
 
     inviteesWithPhone.forEach((invitee) => {
       const phone = normalizePhone(invitee.telefono ?? null);
-      const message = encodeURIComponent(formatPaymentReminder(invitee.nombre, paymentReminderText));
+      const familyName = invitee.familia ?? invitee.lista ?? invitee.grupo ?? null;
+      const familyMembers = familyName
+        ? invitees
+            .filter((item) =>
+              [item.familia, item.lista, item.grupo].includes(familyName)
+            )
+            .map((item) => item.nombre)
+        : [invitee.nombre];
+      const message = encodeURIComponent(
+        formatPaymentReminder(invitee.nombre, paymentReminderText, familyName, familyMembers)
+      );
       window.open(`https://wa.me/${phone}?text=${message}`, '_blank', 'noopener,noreferrer');
     });
 
@@ -1118,11 +1136,11 @@ export default function Footer({ adminOnly = false }: FooterProps) {
         <textarea
           value={paymentReminderText}
           onChange={(e) => setPaymentReminderText(e.target.value)}
-          rows={3}
+          rows={4}
           className="w-full resize-none rounded-xl border border-[#e0d0b0] bg-[#fffdf9] px-3 py-2 text-sm text-[#3a3022] outline-none focus:border-[#d4b483]"
         />
         <p className="mt-2 text-xs text-[#7c5e3c]">
-          Variables disponibles: {'{nombre}'}, {'{fecha_limite}'}, {'{monto}'} y {'{alias}'}.
+          Variables disponibles: {'{nombre}'}, {'{fecha_limite}'}, {'{monto}'}, {'{alias}'}, {'{link}'} y {'{flyer}'}.
         </p>
         {paymentReminderStatus && (
           <p role="status" className="mt-2 text-sm text-[#7c5e3c]">
