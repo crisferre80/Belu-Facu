@@ -1260,7 +1260,12 @@ export default function Footer({ adminOnly = false }: FooterProps) {
             Cálculo a razón de {formatCurrency(PAYMENT_AMOUNT_PER_PERSON)} por invitado; cada registro cuenta como una persona.
           </p>
         </div>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-3 text-center">
+            <p className="text-[10px] uppercase tracking-[0.2em] text-emerald-800">Personas que pagaron</p>
+            <p className="mt-2 text-2xl font-semibold text-emerald-900">{paymentSummary.paidCount}</p>
+            <p className="mt-1 text-xs text-emerald-800">invitados</p>
+          </div>
           <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-3 text-center">
             <p className="text-[10px] uppercase tracking-[0.2em] text-emerald-800">Recaudado</p>
             <p className="mt-2 text-2xl font-semibold text-emerald-900">{formatCurrency(paymentSummary.collected)}</p>
