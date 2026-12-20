@@ -17,6 +17,8 @@ export type Rsvp = {
   lista: string | null;
   grupo: string | null;
   invitacion_enviada: boolean;
+  pagado: boolean;
+  es_nino: boolean;
   mensaje: string | null;
   restriccion_alimentaria: string | null;
   cancion_recomendada: string | null;

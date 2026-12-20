@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Heart, Mail, Upload, Users, Send, ChevronDown, ChevronUp, LockKeyhole, FileText } from 'lucide-react';
+import { Baby, Check, CircleAlert, Heart, Mail, Upload, Users, Send, ChevronDown, ChevronUp, LockKeyhole, FileText } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
@@ -21,6 +21,8 @@ type Invitee = {
   lista?: string | null;
   grupo?: string | null;
   invitacion_enviada?: boolean | null;
+  pagado?: boolean | null;
+  es_nino?: boolean | null;
   created_at?: string | null;
 };
 
@@ -36,6 +38,8 @@ const toInvitee = (item: Rsvp): Invitee => ({
   lista: item.lista ?? null,
   grupo: item.grupo ?? null,
   invitacion_enviada: item.invitacion_enviada ?? false,
+  pagado: item.pagado ?? false,
+  es_nino: item.es_nino ?? false,
   created_at: item.created_at,
 });
 
@@ -52,7 +56,10 @@ const getStoredUnreadConfirmations = (): Invitee[] => {
 };
 
 const TABLE_COUNT = 10;
+const PAYMENT_AMOUNT_PER_PERSON = 50_000;
 const UNREAD_CONFIRMATIONS_STORAGE_KEY = 'belen-facundo-unread-confirmations';
+const formatCurrency = (amount: number) =>
+  new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(amount);
 
 const normalizePhone = (value: string | null | undefined) => {
   if (!value) return '';
@@ -128,6 +135,7 @@ export default function Footer({ adminOnly = false }: FooterProps) {
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
   const [invitees, setInvitees] = useState<Invitee[]>([]);
+  const [updatingStatusIds, setUpdatingStatusIds] = useState<Set<string>>(() => new Set());
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [familyName, setFamilyName] = useState('');
@@ -357,6 +365,23 @@ export default function Footer({ adminOnly = false }: FooterProps) {
     };
   }, [invitees]);
 
+  const paymentSummary = useMemo(() => {
+    const billableInvitees = invitees.filter((invitee) => invitee.es_nino !== true);
+    const paidCount = billableInvitees.filter((invitee) => invitee.pagado === true).length;
+    const pendingCount = billableInvitees.length - paidCount;
+    const childrenCount = invitees.length - billableInvitees.length;
+
+    return {
+      paidCount,
+      pendingCount,
+      billableCount: billableInvitees.length,
+      childrenCount,
+      collected: paidCount * PAYMENT_AMOUNT_PER_PERSON,
+      pending: pendingCount * PAYMENT_AMOUNT_PER_PERSON,
+      expected: billableInvitees.length * PAYMENT_AMOUNT_PER_PERSON,
+    };
+  }, [invitees]);
+
   const startEditing = (invitee: Invitee) => {
     setEditingId(invitee.id);
     setDraftInvitee({
@@ -441,6 +466,8 @@ export default function Footer({ adminOnly = false }: FooterProps) {
       asistira: newInvitee.asistira,
       cantidad_acompanantes: 0,
       invitacion_enviada: false,
+      pagado: false,
+      es_nino: false,
       mensaje: null,
       restriccion_alimentaria: null,
       cancion_recomendada: null,
@@ -467,6 +494,8 @@ export default function Footer({ adminOnly = false }: FooterProps) {
       lista: data.lista ?? null,
       grupo: data.grupo ?? null,
       invitacion_enviada: data.invitacion_enviada ?? false,
+      pagado: data.pagado ?? false,
+      es_nino: data.es_nino ?? false,
       created_at: data.created_at,
     };
 
@@ -525,6 +554,77 @@ export default function Footer({ adminOnly = false }: FooterProps) {
     }
   };
 
+  const togglePaymentStatus = async (invitee: Invitee) => {
+    if (updatingStatusIds.has(invitee.id) || invitee.es_nino) return;
+
+    const nextValue = !(invitee.pagado ?? false);
+    setUpdatingStatusIds((current) => new Set(current).add(invitee.id));
+
+    try {
+      const { error } = await supabase
+        .from('rsvp')
+        .update({ pagado: nextValue })
+        .eq('id', invitee.id);
+
+      if (error) {
+        console.error(error);
+        window.alert('No se pudo actualizar el estado de pago. Revisá la conexión o las políticas de Supabase.');
+        return;
+      }
+
+      setInvitees((current) =>
+        current.map((item) => (item.id === invitee.id ? { ...item, pagado: nextValue } : item))
+      );
+    } catch (error) {
+      console.error(error);
+      window.alert('No se pudo actualizar el estado de pago. Revisá la conexión o las políticas de Supabase.');
+    } finally {
+      setUpdatingStatusIds((current) => {
+        const next = new Set(current);
+        next.delete(invitee.id);
+        return next;
+      });
+    }
+  };
+
+  const toggleChildStatus = async (invitee: Invitee) => {
+    if (updatingStatusIds.has(invitee.id)) return;
+
+    const nextIsChild = !(invitee.es_nino ?? false);
+    const nextPaymentStatus = nextIsChild ? false : (invitee.pagado ?? false);
+    setUpdatingStatusIds((current) => new Set(current).add(invitee.id));
+
+    try {
+      const { error } = await supabase
+        .from('rsvp')
+        .update({ es_nino: nextIsChild, pagado: nextPaymentStatus })
+        .eq('id', invitee.id);
+
+      if (error) {
+        console.error(error);
+        window.alert('No se pudo actualizar la categoría del invitado. Revisá la conexión o las políticas de Supabase.');
+        return;
+      }
+
+      setInvitees((current) =>
+        current.map((item) =>
+          item.id === invitee.id
+            ? { ...item, es_nino: nextIsChild, pagado: nextPaymentStatus }
+            : item
+        )
+      );
+    } catch (error) {
+      console.error(error);
+      window.alert('No se pudo actualizar la categoría del invitado. Revisá la conexión o las políticas de Supabase.');
+    } finally {
+      setUpdatingStatusIds((current) => {
+        const next = new Set(current);
+        next.delete(invitee.id);
+        return next;
+      });
+    }
+  };
+
   const handleFileImport = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -569,6 +669,8 @@ export default function Footer({ adminOnly = false }: FooterProps) {
             lista: lista || null,
             grupo: grupo || null,
             invitacion_enviada: false,
+            pagado: false,
+            es_nino: false,
             created_at: new Date().toISOString(),
           } satisfies Invitee;
         })
@@ -591,6 +693,8 @@ export default function Footer({ adminOnly = false }: FooterProps) {
         lista: invitee.lista ?? null,
         grupo: invitee.grupo ?? null,
         invitacion_enviada: invitee.invitacion_enviada ?? false,
+        pagado: false,
+        es_nino: false,
         mensaje: null,
         restriccion_alimentaria: null,
         cancion_recomendada: null,
@@ -1149,6 +1253,37 @@ export default function Footer({ adminOnly = false }: FooterProps) {
         )}
       </div>
 
+      <section className="mb-5 rounded-2xl border border-[#d7c6a7] bg-[#fffaf2] p-4">
+        <div className="mb-3">
+          <h4 className="text-sm font-semibold uppercase tracking-[0.18em] text-[#3a3022]">Resumen de pagos</h4>
+          <p className="mt-1 text-xs text-[#7c5e3c]">
+            Cálculo a razón de {formatCurrency(PAYMENT_AMOUNT_PER_PERSON)} por invitado; cada registro cuenta como una persona.
+          </p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-3 text-center">
+            <p className="text-[10px] uppercase tracking-[0.2em] text-emerald-800">Recaudado</p>
+            <p className="mt-2 text-2xl font-semibold text-emerald-900">{formatCurrency(paymentSummary.collected)}</p>
+            <p className="mt-1 text-xs text-emerald-800">{paymentSummary.paidCount} pagados</p>
+          </div>
+          <div className="rounded-2xl border border-red-300 bg-red-50 p-3 text-center">
+            <p className="text-[10px] uppercase tracking-[0.2em] text-red-800">Pendiente de cobro</p>
+            <p className="mt-2 text-2xl font-semibold text-red-900">{formatCurrency(paymentSummary.pending)}</p>
+            <p className="mt-1 text-xs text-red-800">{paymentSummary.pendingCount} sin pagar</p>
+          </div>
+          <div className="rounded-2xl border border-[#d7c6a7] bg-white p-3 text-center">
+            <p className="text-[10px] uppercase tracking-[0.2em] text-[#7c5e3c]">Total estimado</p>
+            <p className="mt-2 text-2xl font-semibold text-[#2a2418]">{formatCurrency(paymentSummary.expected)}</p>
+            <p className="mt-1 text-xs text-[#7c5e3c]">
+              {paymentSummary.billableCount} personas con cargo
+            </p>
+            <p className="text-xs text-[#7c5e3c]">
+              {paymentSummary.childrenCount} niños/as excluidos
+            </p>
+          </div>
+        </div>
+      </section>
+
       <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <div className="rounded-2xl border border-[#d7c6a7] bg-[#fffaf2] p-3 text-center">
           <p className="text-[10px] uppercase tracking-[0.2em] text-[#7c5e3c]">Total</p>
@@ -1380,16 +1515,75 @@ export default function Footer({ adminOnly = false }: FooterProps) {
               const isSelected = selectedIds.includes(invitee.id);
               const isEditing = editingId === invitee.id;
               const isConfirmed = invitee.asistira === true;
+              const isChild = invitee.es_nino === true;
+              const isPaid = invitee.pagado === true;
+              const isUpdatingStatus = updatingStatusIds.has(invitee.id);
 
               return (
                 <li
                   key={invitee.id}
-                  className={`rounded-2xl border p-3 transition-colors ${
-                    isConfirmed
-                      ? 'border-[#d4b483] bg-[#f8f2e7] shadow-sm'
-                      : 'border-transparent bg-white'
+                  className={`rounded-2xl border p-3 shadow-sm transition-colors ${
+                    isChild
+                      ? 'border-slate-300 bg-slate-50'
+                      : isPaid
+                      ? 'border-emerald-400 bg-emerald-50'
+                      : 'border-red-300 bg-red-50'
                   }`}
                 >
+                  <div
+                    className={`mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
+                      isChild
+                        ? 'border-slate-300 bg-slate-100 text-slate-800'
+                        : isPaid
+                        ? 'border-emerald-300 bg-emerald-100 text-emerald-900'
+                        : 'border-red-300 bg-red-100 text-red-900'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      {isChild ? (
+                        <Baby className="h-5 w-5" />
+                      ) : isPaid ? (
+                        <Check className="h-5 w-5" />
+                      ) : (
+                        <CircleAlert className="h-5 w-5" />
+                      )}
+                      <span className="text-sm font-bold uppercase tracking-[0.12em]">
+                        {isChild ? 'Niño/a · no abona' : isPaid ? 'Pago registrado' : 'Pago pendiente'}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {!isChild && (
+                        <button
+                          type="button"
+                          onClick={() => void togglePaymentStatus(invitee)}
+                          disabled={isUpdatingStatus}
+                          className={`rounded-full px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-white disabled:cursor-wait disabled:opacity-60 ${
+                            isPaid
+                              ? 'bg-emerald-800 hover:bg-emerald-900'
+                              : 'bg-red-700 hover:bg-red-800'
+                          }`}
+                        >
+                          {isUpdatingStatus ? 'Actualizando…' : isPaid ? 'Desmarcar pago' : 'Marcar pagado'}
+                        </button>
+                      )}
+                      <label
+                        className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[9px] font-semibold uppercase tracking-[0.12em] ${
+                          isChild
+                            ? 'border-slate-400 bg-white text-slate-800'
+                            : 'border-slate-300 bg-white/80 text-slate-700'
+                        } ${isUpdatingStatus ? 'cursor-wait opacity-60' : ''}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isChild}
+                          onChange={() => void toggleChildStatus(invitee)}
+                          disabled={isUpdatingStatus}
+                          className="h-4 w-4 accent-slate-600"
+                        />
+                        Niño/a
+                      </label>
+                    </div>
+                  </div>
                   <div className="flex items-start justify-between gap-3">
                     <button
                       type="button"
